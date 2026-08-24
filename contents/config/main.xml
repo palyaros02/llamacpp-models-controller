@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+
+    <group name="Connection">
+        <entry name="apiUrl" type="String">
+            <default>http://127.0.0.1:8080</default>
+        </entry>
+        <entry name="apiKey" type="String">
+            <default></default>
+        </entry>
+        <entry name="pollInterval" type="Int">
+            <default>5</default>
+            <min>1</min>
+            <max>3600</max>
+        </entry>
+    </group>
+</kcfg>

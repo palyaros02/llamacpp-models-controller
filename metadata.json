@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "palyaros02"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Load and unload models served by the local llama.cpp router",
+        "EnabledByDefault": true,
+        "Icon": "network-server",
+        "Id": "io.github.palyaros02.llamacpp-models-controller",
+        "License": "MIT",
+        "Name": "llama.cpp models Plasma controller",
+        "Version": "1.3.2",
+        "Website": "https://github.com/palyaros02/llamacpp-models-plasma-controller",
+        "BugReportUrl": "https://github.com/palyaros02/llamacpp-models-plasma-controller/issues"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
