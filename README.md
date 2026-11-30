@@ -4,10 +4,10 @@ A compact KDE Plasma 6 widget for controlling models exposed by a llama.cpp rout
 
 ## Features
 
-- Discovers models through `GET /v1/models`.
+- Discovers models through `GET /models`.
 - Shows loaded, sleeping, loading, unloaded, and error states.
 - Loads and unloads models from the widget.
-- Wakes sleeping models without generating text.
+- Click a loaded or sleeping model to unload it. Click a loading model to cancel startup.
 - Adapts to desktop, horizontal panel, and vertical panel layouts.
 - Provides configurable server URL, API key, and polling interval.
 
@@ -20,17 +20,16 @@ A compact KDE Plasma 6 widget for controlling models exposed by a llama.cpp rout
 
 The widget uses these llama.cpp endpoints:
 
-- `GET /v1/models`
+- `GET /models`
 - `POST /models/load`
 - `POST /models/unload`
-- `POST /tokenize`
 
 ## Install
 
 Download the `.plasmoid` file from the latest release, then install it with Plasma's **Install Widget From Local File** action or from a terminal:
 
 ```bash
-kpackagetool6 --type Plasma/Applet --install ./llamacpp-models-plasma-controller-1.3.2.plasmoid
+kpackagetool6 --type Plasma/Applet --install ./llamacpp-models-plasma-controller-1.3.3.plasmoid
 ```
 
 Add **llama.cpp models Plasma controller** to the desktop or a panel and open its settings to enter the server URL and API key.

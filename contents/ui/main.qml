@@ -18,7 +18,10 @@ PlasmoidItem {
     property string errorText: ""
     property string pendingModel: ""
     property string pendingTarget: ""
+    property bool actionAccepted: false
+    property int requestGeneration: 0
     property string failedModel: ""
+    property string actionError: ""
     property bool refreshing: false
 
     Plasmoid.title: "llama.cpp models Plasma controller"
@@ -52,16 +55,20 @@ PlasmoidItem {
     }
 
     function actionFor(status) {
-        if (status === "loaded") {
+        if (status === "loaded" || status === "sleeping" || status === "loading") {
             return {"path": "/models/unload", "target": "unloaded"}
-        }
-        if (status === "sleeping") {
-            return {"path": "/tokenize", "target": "loaded"}
         }
         if (status === "unloaded") {
             return {"path": "/models/load", "target": "loaded"}
         }
         return null
+    }
+
+    function canToggle(model) {
+        const status = modelStatus(model)
+        const canCancel = pendingModel === model.id && pendingTarget === "loaded"
+            && actionAccepted && status === "loading"
+        return actionFor(status) !== null && (!pendingModel || canCancel)
     }
 
     function fail(message) {
@@ -70,8 +77,10 @@ PlasmoidItem {
     }
 
     function clearPending() {
+        actionDeadline.stop()
         pendingModel = ""
         pendingTarget = ""
+        actionAccepted = false
     }
 
     function apiRequest(method, path, payload, callback) {
@@ -106,9 +115,9 @@ PlasmoidItem {
         xhr.send(payload === null ? null : JSON.stringify(payload))
     }
 
-    function updateModels(data) {
+    function updateModels(data, settleAction) {
         const nextFingerprint = data.map(function(model) {
-            return model.id + ":" + modelStatus(model)
+            return model.id + ":" + modelStatus(model) + ":" + !!(model.status && model.status.failed)
         }).join("|")
 
         if (nextFingerprint !== fingerprint) {
@@ -117,11 +126,20 @@ PlasmoidItem {
         }
         errorText = ""
 
-        for (let i = 0; pendingModel && i < data.length; ++i) {
-            if (data[i].id === pendingModel && modelStatus(data[i]) === pendingTarget) {
-                clearPending()
-                failedModel = ""
-            }
+        if (!pendingModel || !settleAction) {
+            return
+        }
+        const current = data.find(model => model.id === pendingModel)
+        if (!current) {
+            actionFailed(pendingModel, "Model was removed from the router")
+            return
+        }
+        const state = modelStatus(current)
+        if (pendingTarget === "loaded" && state === "unloaded" && current.status.failed) {
+            actionFailed(pendingModel, "Model failed to load (exit " + current.status.exit_code + ")")
+        } else if (pendingTarget === state
+                   || (pendingTarget === "loaded" && state === "sleeping")) {
+            clearPending()
         }
     }
 
@@ -135,8 +153,14 @@ PlasmoidItem {
         }
 
         refreshing = true
-        apiRequest("GET", "/v1/models", null, function(status, response) {
+        const generation = requestGeneration
+        const settleAction = actionAccepted
+        apiRequest("GET", "/models", null, function(status, response) {
             refreshing = false
+            if (generation !== requestGeneration) {
+                refreshModels()
+                return
+            }
             if (status === 0) {
                 fail("Cannot connect to llama-server")
                 return
@@ -153,50 +177,53 @@ PlasmoidItem {
                 fail("Invalid server response")
                 return
             }
+            updateModels(response.data, settleAction)
             if (response.data.length === 0) {
                 fail("The server returned no models")
-                return
             }
-            updateModels(response.data)
         })
     }
 
     function actionFailed(modelId, message) {
         clearPending()
         failedModel = modelId
+        actionError = message
         console.warn("Llama Models: " + message)
     }
 
     function toggleModel(model) {
-        const status = modelStatus(model)
-        const action = actionFor(status)
-        if (!action || pendingModel) {
+        if (!canToggle(model)) {
             return
         }
 
-        const payload = {"model": model.id}
-        if (status === "sleeping") {
-            payload.content = ""
-        }
-
-        pendingModel = model.id
+        const action = actionFor(modelStatus(model))
+        const modelId = model.id
+        const generation = ++requestGeneration
+        pendingModel = modelId
         pendingTarget = action.target
+        actionAccepted = false
+        actionDeadline.restart()
         failedModel = ""
         errorText = ""
 
-        apiRequest("POST", action.path, payload, function(statusCode, response) {
+        apiRequest("POST", action.path, {"model": modelId}, function(statusCode, response) {
+            if (generation !== requestGeneration || pendingModel !== modelId) {
+                return
+            }
             if (statusCode >= 200 && statusCode < 300) {
+                actionAccepted = true
                 refreshModels()
                 return
             }
             const serverMessage = response && response.error && response.error.message
-            actionFailed(model.id, serverMessage || (statusCode === 0
+            actionFailed(modelId, serverMessage || (statusCode === 0
                 ? "Cannot connect to llama-server"
                 : "Failed to toggle the model"))
         })
     }
 
     function resetConnection() {
+        ++requestGeneration
         models = []
         fingerprint = ""
         errorText = ""
@@ -215,6 +242,12 @@ PlasmoidItem {
         repeat: true
         triggeredOnStart: true
         onTriggered: root.refreshModels()
+    }
+
+    Timer {
+        id: actionDeadline
+        interval: 120000
+        onTriggered: root.actionFailed(root.pendingModel, "Timed out waiting for the router")
     }
 
     fullRepresentation: Item {
@@ -278,6 +311,8 @@ PlasmoidItem {
                     required property var modelData
                     readonly property string currentStatus: root.modelStatus(modelData)
                     readonly property bool pending: root.pendingModel === modelData.id
+                    readonly property string indicatorStatus: pending ? "loading"
+                        : (root.failedModel === modelData.id ? "error" : currentStatus)
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -285,14 +320,14 @@ PlasmoidItem {
                     interactive: false
                     location: Plasmoid.location
                     mainText: modelData.id
-                    subText: "Status: " + currentStatus
+                    subText: root.failedModel === modelData.id ? root.actionError
+                        : "Status: " + currentStatus
 
                     PlasmaComponents3.Button {
                         id: modelButton
 
                         anchors.fill: parent
-                        enabled: root.actionFor(modelToolTip.currentStatus)
-                            && (!root.pendingModel || modelToolTip.pending)
+                        enabled: root.canToggle(modelToolTip.modelData)
                         text: root.shortName(modelToolTip.modelData.id)
                         leftPadding: Kirigami.Units.smallSpacing
                         rightPadding: Kirigami.Units.smallSpacing
@@ -308,9 +343,7 @@ PlasmoidItem {
                                 implicitWidth: Kirigami.Units.smallSpacing * 1.5
                                 implicitHeight: implicitWidth
                                 radius: width / 2
-                                color: root.statusColor(root.failedModel === modelToolTip.modelData.id
-                                    ? "error"
-                                    : (modelToolTip.pending ? "loading" : modelToolTip.currentStatus))
+                                color: root.statusColor(modelToolTip.indicatorStatus)
 
                                 SequentialAnimation on opacity {
                                     running: modelToolTip.pending || modelToolTip.currentStatus === "loading"
